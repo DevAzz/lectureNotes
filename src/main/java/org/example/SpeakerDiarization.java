@@ -44,18 +44,22 @@ final class SpeakerDiarization {
         }
     }
 
+    static Path executable() {
+        Path executable = bundledDirectory().resolve(EXECUTABLE);
+        Path configured = DesktopPlatform.configuredPath(System.getenv("LECTURENOTES_DIARIZATION"), null);
+        if (configured != null) return configured;
+        if (DesktopPlatform.isExecutable(executable)) return executable;
+        return DesktopPlatform.CURRENT.findExecutable(EXECUTABLE);
+    }
+
     static List<LocalProcessing.Segment> label(Recording recording, List<LocalProcessing.Segment> segments, Models models)
             throws IOException, InterruptedException {
-        Path executable = bundledDirectory().resolve(EXECUTABLE);
-        if (DesktopPlatform.CURRENT != DesktopPlatform.WINDOWS && !DesktopPlatform.isExecutable(executable)) {
-            String configured = System.getenv("LECTURENOTES_DIARIZATION");
-            executable = configured == null || configured.isBlank() ? DesktopPlatform.CURRENT.findExecutable(EXECUTABLE)
-                    : Path.of(configured).toAbsolutePath().normalize();
-        }
+        Path executable = executable();
         Path segmentation = models.segmentation();
         Path embedding = models.embedding();
         if (executable == null || !DesktopPlatform.isExecutable(executable)) {
-            throw new IOException("Не найден движок разметки спикеров " + EXECUTABLE + ".");
+            throw new IOException("Не найден " + EXECUTABLE
+                    + ". Добавьте папку движка в PATH или укажите путь в LECTURENOTES_DIARIZATION.");
         }
         for (Path model : List.of(segmentation, embedding)) {
             if (!Files.isRegularFile(model)) throw new IOException("Не найден файл модели диаризации: " + model);

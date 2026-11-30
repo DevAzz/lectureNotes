@@ -44,8 +44,16 @@ enum DesktopPlatform {
         return this == WINDOWS ? name + ".exe" : name;
     }
 
+    static Path configuredPath(String value, Path fallback) {
+        if (value == null || value.isBlank()) return fallback;
+        try { return Path.of(value.strip()).toAbsolutePath().normalize(); }
+        catch (InvalidPathException error) { return fallback; }
+    }
+
     Path findExecutable(String name) {
-        String path = System.getenv().getOrDefault("PATH", "");
+        // A Windows process can inherit the variable as "Path".
+        String path = System.getenv("PATH");
+        if (path == null) path = "";
         for (String entry : path.split(Pattern.quote(File.pathSeparator))) {
             if (entry.isBlank()) continue;
             try {

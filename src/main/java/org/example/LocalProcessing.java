@@ -91,22 +91,33 @@ final class LocalProcessing {
     /** Профиль OpenAI-compatible API: адрес, модель, секрет и лимиты одного запроса. */
     record Llm(String baseUrl, String model, String secret, int answerTokens, int timeoutSeconds, boolean cloud) { }
 
-    static Whisper bundledWhisper(boolean cpu) {
+    private static Whisper bundledWhisper(boolean cpu) {
         try {
             Path location = Path.of(LocalProcessing.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             Path directory = (Files.isDirectory(location) ? location : location.getParent()).resolve("whisper");
             boolean windows = DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS;
             Path executable = (windows && !cpu ? directory.resolve("cuda") : directory).resolve(WHISPER_CLI);
-            if (!windows && !DesktopPlatform.isExecutable(executable)) {
-                Path installed = DesktopPlatform.CURRENT.findExecutable(WHISPER_CLI);
-                if (installed != null) executable = installed;
-            }
             Path full = StandardModel.FULL.preferred(directory);
             Path model = Files.isRegularFile(full) ? full : StandardModel.TURBO.preferred(directory);
             return new Whisper(executable, model, cpu);
         } catch (URISyntaxException error) {
             throw new IllegalStateException("Не удалось определить путь к Whisper.", error);
         }
+    }
+
+    static Whisper defaultWhisper() {
+        var bundled = bundledWhisper(false);
+        if (DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS && !DesktopPlatform.isExecutable(bundled.executable())) {
+            var cpu = bundledWhisper(true);
+            if (DesktopPlatform.isExecutable(cpu.executable())) bundled = cpu;
+        }
+        Path executable = DesktopPlatform.configuredPath(System.getenv("LECTURENOTES_WHISPER"), null);
+        if (executable == null && !DesktopPlatform.isExecutable(bundled.executable())) {
+            executable = DesktopPlatform.CURRENT.findExecutable(WHISPER_CLI);
+        }
+        Path model = DesktopPlatform.configuredPath(System.getenv("LECTURENOTES_WHISPER_MODEL"), bundled.model());
+        return new Whisper(executable == null ? bundled.executable() : executable, model,
+                executable == null && bundled.cpu());
     }
 
     static List<Segment> transcribe(Recording recording, Whisper engine)
@@ -158,17 +169,22 @@ final class LocalProcessing {
     }
 
     static boolean supportsNativeWav(Whisper engine) {
+        return isWindowsBundledWhisper(engine.executable());
+    }
+
+    static boolean isWindowsBundledWhisper(Path executable) {
         return DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS
-                && (engine.executable().equals(bundledWhisper(true).executable())
-                    || engine.executable().equals(bundledWhisper(false).executable()));
+                && (executable.equals(bundledWhisper(true).executable())
+                    || executable.equals(bundledWhisper(false).executable()));
     }
 
     static Whisper cpuFallback(Whisper engine) {
-        if (DesktopPlatform.CURRENT != DesktopPlatform.WINDOWS) {
-            return engine.cpu() ? null : new Whisper(engine.executable(), engine.model(), true, engine.language());
+        if (DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS
+                && engine.executable().equals(bundledWhisper(false).executable())) {
+            Path cpu = bundledWhisper(true).executable();
+            if (DesktopPlatform.isExecutable(cpu)) return new Whisper(cpu, engine.model(), true, engine.language());
         }
-        if (!engine.executable().equals(bundledWhisper(false).executable())) return null;
-        return new Whisper(bundledWhisper(true).executable(), engine.model(), true, engine.language());
+        return engine.cpu() ? null : new Whisper(engine.executable(), engine.model(), true, engine.language());
     }
 
     static Whisper runWhisper(Whisper engine, Whisper fallback, Path input, Path output, Duration timeout)

@@ -8,8 +8,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $output = Join-Path $project 'target'
+$packaging = $AppImage -or $Msi
 $appInput = Join-Path $output 'standalone-runtime'
-if ($Msi) {
+if ($packaging) {
     $appInput = Join-Path $output ('installer-input/' + [guid]::NewGuid().ToString('N'))
 }
 $libraries = Join-Path $appInput 'lib'
@@ -17,25 +18,23 @@ New-Item -ItemType Directory -Path $appInput,$libraries -Force | Out-Null
 
 & (Join-Path $PSScriptRoot 'build-audio.ps1') | Out-Null
 $mavenOptions = @('-B', '-ntp', '--file', (Join-Path $project 'pom.xml'), '-DskipTests')
-if ($Msi) { $mavenOptions += "-Dlecturenotes.runtime.dependencies=$libraries" }
+if ($packaging) { $mavenOptions += "-Dlecturenotes.runtime.dependencies=$libraries" }
 & mvn @mavenOptions package | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Maven build failed ($LASTEXITCODE)." }
 
 $jar = Join-Path $appInput 'lecture-notes.jar'
 Copy-Item -LiteralPath (Join-Path $output 'lectureNotes-1.0-SNAPSHOT.jar') -Destination $jar
-if (-not $Msi) {
+if (-not $packaging) {
     Get-ChildItem -LiteralPath (Join-Path $output 'lib') -Filter '*.jar' |
         Copy-Item -Destination $libraries
 }
 Copy-Item -LiteralPath (Join-Path $output 'native/audio-capture.exe') -Destination $appInput
-& (Join-Path $PSScriptRoot 'build-whisper.ps1') -Destination (Join-Path $appInput 'whisper')
-& (Join-Path $PSScriptRoot 'build-diarization.ps1') -Destination (Join-Path $appInput 'diarization')
 $fxModules = 'javafx.controls,javafx.media'
 $nativeAccess = '--enable-native-access=javafx.graphics,javafx.media,ALL-UNNAMED'
 & java --module-path $libraries --add-modules $fxModules "$nativeAccess,org.xerial.sqlitejdbc" -jar $jar --check
 if ($LASTEXITCODE -ne 0) { throw "JAR startup check failed ($LASTEXITCODE)." }
 
-if ($AppImage -or $Msi) {
+if ($packaging) {
     $distribution = Join-Path $output ('dist/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     New-Item -ItemType Directory -Path $distribution -Force | Out-Null
     $javafxJars = Get-ChildItem -LiteralPath $libraries -Filter 'javafx-*-win.jar' | ForEach-Object FullName

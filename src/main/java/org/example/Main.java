@@ -13,13 +13,12 @@ public class Main {
             boolean windows = DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS;
             System.out.println("JDK " + Runtime.version().feature() + ", " + System.getProperty("os.name"));
             System.out.println("Audio: " + (windows ? Capture.helper() : Capture.description()));
-            var whisper = LocalProcessing.bundledWhisper(false);
-            if (windows && (!java.nio.file.Files.isRegularFile(whisper.executable())
-                    || !java.nio.file.Files.isRegularFile(LocalProcessing.bundledWhisper(true).executable()))) {
-                throw new java.io.IOException("Bundled Whisper CPU/CUDA CLI is missing.");
-            }
-            System.out.println("Whisper: " + (java.nio.file.Files.isRegularFile(whisper.executable())
+            var whisper = LocalProcessing.defaultWhisper();
+            System.out.println("Whisper: " + (DesktopPlatform.isExecutable(whisper.executable())
                     ? whisper.executable() : "optional CLI not found"));
+            Path diarization = SpeakerDiarization.executable();
+            System.out.println("Speaker diarization: " + (diarization != null && DesktopPlatform.isExecutable(diarization)
+                    ? diarization : "optional CLI not found"));
             LectureLibrary.checkDriver();
             var javafx = Platform.class.getModule().getDescriptor();
             System.out.println("SQLite FTS5 and RussianAnalyzer started. JavaFX: "

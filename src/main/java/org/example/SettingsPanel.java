@@ -149,7 +149,7 @@ final class SettingsPanel extends VBox {
         });
         pickModel.setOnAction(event -> chooseFile(whisperModel, "Файл модели Whisper", "*.bin", "*.gguf", "*.*"));
         saveWhisper.setOnAction(event -> saveWhisper());
-        resetWhisper.setOnAction(event -> useBundledWhisper());
+        resetWhisper.setOnAction(event -> useDefaultWhisper());
 
         notePrompt.setId("note-prompt");
         notePrompt.setWrapText(true);
@@ -547,12 +547,11 @@ final class SettingsPanel extends VBox {
         }, whisperStatus);
     }
 
-    private void useBundledWhisper() {
-        var bundled = LocalProcessing.bundledWhisper(false);
-        if (!Files.isRegularFile(bundled.executable())) bundled = LocalProcessing.bundledWhisper(true);
-        whisperExecutable.setText(bundled.executable().toString());
-        whisperModel.setText(bundled.model().toString());
-        whisperCpu.setSelected(bundled.cpu());
+    private void useDefaultWhisper() {
+        var defaults = LocalProcessing.defaultWhisper();
+        whisperExecutable.setText(defaults.executable().toString());
+        whisperModel.setText(defaults.model().toString());
+        whisperCpu.setSelected(defaults.cpu());
         say(whisperStatus, "Стандартные пути подставлены — нажмите «Сохранить движок».");
     }
 

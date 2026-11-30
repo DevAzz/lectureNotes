@@ -6,7 +6,6 @@ import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
@@ -785,11 +784,13 @@ final class LectureLibrary implements AutoCloseable {
     }
 
     synchronized LocalProcessing.Whisper whisperSettings() throws SQLException {
-        var bundled = LocalProcessing.bundledWhisper(false);
-        if (!Files.isRegularFile(bundled.executable())) bundled = LocalProcessing.bundledWhisper(true);
-        Path executable = configuredPath("whisper_executable", "LECTURENOTES_WHISPER", bundled.executable());
-        Path model = configuredPath("whisper_model", "LECTURENOTES_WHISPER_MODEL", bundled.model());
-        boolean cpu = Boolean.parseBoolean(setting("whisper_cpu", Boolean.toString(bundled.cpu())));
+        var defaults = LocalProcessing.defaultWhisper();
+        Path executable = DesktopPlatform.configuredPath(setting("whisper_executable", null), defaults.executable());
+        if (!Files.isRegularFile(executable) && LocalProcessing.isWindowsBundledWhisper(executable)) {
+            executable = defaults.executable();
+        }
+        Path model = DesktopPlatform.configuredPath(setting("whisper_model", null), defaults.model());
+        boolean cpu = Boolean.parseBoolean(setting("whisper_cpu", Boolean.toString(defaults.cpu())));
         return new LocalProcessing.Whisper(executable, model, cpu, whisperLanguage());
     }
 
@@ -813,20 +814,6 @@ final class LectureLibrary implements AutoCloseable {
             saveSetting("whisper_language", language.strip().toLowerCase(java.util.Locale.ROOT));
             return null;
         });
-    }
-
-    /** Настройки движка из библиотеки важнее переменных окружения, а переменные — встроенной поставки. */
-    private Path configuredPath(String key, String variable, Path fallback) throws SQLException {
-        String saved = setting(key, null);
-        if (saved != null) return path(saved, fallback);
-        String fromEnvironment = System.getenv(variable);
-        if (fromEnvironment != null && !fromEnvironment.isBlank()) return path(fromEnvironment, fallback);
-        return fallback;
-    }
-
-    private static Path path(String value, Path fallback) {
-        try { return Path.of(value.strip()).toAbsolutePath().normalize(); }
-        catch (InvalidPathException error) { return fallback; }
     }
 
     synchronized Stats stats() throws SQLException {

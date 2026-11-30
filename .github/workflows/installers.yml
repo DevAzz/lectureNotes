@@ -67,9 +67,7 @@ jobs:
       - name: Build MSI
         if: runner.os == 'Windows'
         shell: powershell
-        run: |
-          $env:Path = "$env:WINDIR\System32;$env:Path"
-          .\tools\build.ps1 -Msi -AppVersion $env:APP_VERSION
+        run: .\tools\build.ps1 -Msi -AppVersion $env:APP_VERSION
 
       - name: Check installed MSI
         if: runner.os == 'Windows'
@@ -83,6 +81,14 @@ jobs:
           if ($install.ExitCode -ne 0) {
             Get-Content -LiteralPath $log -Tail 100
             throw "MSI installation failed ($($install.ExitCode))."
+          }
+          $app = Join-Path $directory 'app'
+          if (!(Test-Path -LiteralPath (Join-Path $app 'audio-capture.exe') -PathType Leaf)) {
+            throw 'The WASAPI helper is missing from the MSI.'
+          }
+          if ((Test-Path -LiteralPath (Join-Path $app 'whisper')) -or
+              (Test-Path -LiteralPath (Join-Path $app 'diarization'))) {
+            throw 'The MSI contains speech engines that should be installed separately.'
           }
           $check = Start-Process (Join-Path $directory 'RecordNotes.exe') -ArgumentList '--check' -Wait -PassThru
           if ($check.ExitCode -ne 0) { throw "Installed application check failed ($($check.ExitCode))." }

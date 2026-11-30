@@ -238,10 +238,10 @@ public final class LibraryTabsCheck {
         library.createLecture("Математический анализ", "Предел", "Тема", "");
         library.createLecture("История", "Реформы", "Тема", "");
         // Проверка не зависит от поставки: важны сами сохранённые пути и флаги движка.
-        var bundled = LocalProcessing.bundledWhisper(true);
-        var cli = bundled.available() ? bundled.executable()
+        var defaults = LocalProcessing.defaultWhisper();
+        var cli = defaults.available() ? defaults.executable()
                 : Files.writeString(work.resolve("whisper-cli.exe"), "placeholder");
-        var model = bundled.available() ? bundled.model()
+        var model = defaults.available() ? defaults.model()
                 : Files.writeString(work.resolve("check-model.bin"), "placeholder");
         library.saveWhisperSettings(cli, model, true, "ru");
         library.saveDiarizationModels(Files.createFile(work.resolve("segments-test.onnx")),

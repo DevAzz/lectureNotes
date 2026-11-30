@@ -93,9 +93,7 @@ final class LectureDocuments {
             systemPrompt = library.noteSystemPrompt();
             noteTimeLimitMinutes = library.noteTimeLimitMinutes();
         } catch (Exception error) {
-            var bundled = LocalProcessing.bundledWhisper(false);
-            if (!Files.isRegularFile(bundled.executable())) bundled = LocalProcessing.bundledWhisper(true);
-            whisper = bundled;
+            whisper = LocalProcessing.defaultWhisper();
         }
         noteEditor = new MarkdownEditor(note, player::currentTimeMillis);
         noteEditor.setOnSeek(time -> {

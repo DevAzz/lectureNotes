@@ -122,7 +122,8 @@ final class LiveCaptureCheck {
                 """, StandardCharsets.US_ASCII);
         Path directory = Files.createDirectory(work.resolve("recording"));
         Recording recording = new Recording(directory);
-        var engine = LocalProcessing.bundledWhisper(false);
+        var engine = LocalProcessing.defaultWhisper();
+        check(engine.available(), "Set LECTURENOTES_WHISPER and LECTURENOTES_WHISPER_MODEL for the live check");
         var previews = new LinkedBlockingQueue<List<LocalProcessing.Segment>>();
         var failure = new CompletableFuture<Void>();
         var player = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-File",

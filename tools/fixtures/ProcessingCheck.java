@@ -123,10 +123,10 @@ public final class ProcessingCheck {
             check(library.profiles().size() == 1 && library.profiles().getFirst().isDefault(),
                     "Deleting a profile keeps one default");
 
-            var bundledEngine = LocalProcessing.bundledWhisper(true);
-            var engineFile = bundledEngine.available() ? bundledEngine.executable()
+            var defaultEngine = library.whisperSettings();
+            var engineFile = defaultEngine.available() ? defaultEngine.executable()
                     : Files.writeString(work.resolve("whisper-cli.exe"), "placeholder");
-            var modelFile = bundledEngine.available() ? bundledEngine.model()
+            var modelFile = defaultEngine.available() ? defaultEngine.model()
                     : Files.writeString(work.resolve("check-model.bin"), "placeholder");
             library.saveWhisperSettings(engineFile, modelFile, true, "ru");
             var configured = library.whisperSettings();
@@ -317,17 +317,20 @@ public final class ProcessingCheck {
             check("Спикер 1".equals(library.documents(lectureId).segments().getFirst().speaker()),
                     "Audio removal preserves speaker labels");
             if (speechWav != null) {
+                check(defaultEngine.available(), "Set LECTURENOTES_WHISPER and LECTURENOTES_WHISPER_MODEL for speech checks");
                 String speechId = library.createLecture("Математика", "Речь для Whisper", "", "");
                 var speech = library.startRecording(speechId, Instant.now(), "Контрольная запись");
                 Files.copy(speechWav, speech.directory().resolve("00000-000000000000.wav"));
                 library.finishRecording(speechId, "COMPLETE");
                 for (boolean cpu : List.of(true, false)) {
-                    var recognized = LocalProcessing.transcribe(speech, LocalProcessing.bundledWhisper(cpu));
+                    var engine = new LocalProcessing.Whisper(defaultEngine.executable(), defaultEngine.model(), cpu,
+                            defaultEngine.language());
+                    var recognized = LocalProcessing.transcribe(speech, engine);
                     check(recognized.stream().anyMatch(segment -> segment.text().matches(".*[А-Яа-яЁё].*")),
-                            "Bundled Whisper recognized Russian speech");
+                            "Whisper recognized Russian speech");
                     long version = library.saveTranscript(speechId, recognized);
                     check(library.documents(speechId).transcriptId().equals(version), "Published Whisper transcript");
-                    System.out.println("Bundled Whisper and transcript publication verified, CPU forced: " + cpu);
+                    System.out.println("Whisper and transcript publication verified, CPU forced: " + cpu);
                 }
             }
         }
