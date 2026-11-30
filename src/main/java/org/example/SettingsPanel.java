@@ -103,7 +103,7 @@ final class SettingsPanel extends VBox {
         setPadding(new Insets(14));
 
         profiles.setId("profile-list");
-        profiles.setPlaceholder(new Label("Профилей моделей пока нет"));
+        profiles.setPlaceholder(new Label("Добавьте профиль модели для генерации конспектов."));
         profiles.setMinHeight(150);
         profiles.setCellFactory(source -> new ListCell<>() {
             { setWrapText(true); }
@@ -420,10 +420,15 @@ final class SettingsPanel extends VBox {
 
     private void editProfile(LectureLibrary.Profile item) {
         var name = new TextField(item == null ? "" : item.name());
+        name.setId("profile-name");
         var kind = new ComboBox<String>();
+        kind.setId("profile-kind");
         kind.getItems().setAll("Локальный (http://127.0.0.1)", "Внешний (https://…)");
-        kind.getSelectionModel().select(item != null && item.cloud() ? 1 : 0);
-        var url = new TextField(item == null ? "http://127.0.0.1:47831/v1" : item.baseUrl());
+        kind.getSelectionModel().select(item == null || item.cloud() ? 1 : 0);
+        var url = new TextField(item == null ? "" : item.baseUrl());
+        url.setId("profile-base-url");
+        url.promptTextProperty().bind(Bindings.when(kind.getSelectionModel().selectedIndexProperty().isEqualTo(1))
+                .then("https://…/v1").otherwise("http://127.0.0.1:порт/v1"));
         var models = new TextArea(item == null ? "" : String.join("\n", item.modelIds()));
         models.setId("profile-model-ids");
         models.setPrefRowCount(3);

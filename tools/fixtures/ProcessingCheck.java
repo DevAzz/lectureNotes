@@ -94,10 +94,10 @@ public final class ProcessingCheck {
             library.saveNoteSettings(customPrompt, 17);
             check(customPrompt.equals(library.noteSystemPrompt()), "Custom system prompt");
 
-            var seededProfiles = library.profiles();
-            check(seededProfiles.size() == 1 && seededProfiles.getFirst().isDefault()
-                            && seededProfiles.getFirst().modelIds().equals(List.of("iq3_s")),
-                    "A fresh library offers the local model profile");
+            check(library.profiles().isEmpty(), "A fresh library has no generation profiles");
+            long localProfile = library.saveProfile(null, "Локальный API", "http://127.0.0.1:47831/v1",
+                    List.of("iq3_s"), false, 8192, 0, 900, null, false);
+            check(library.profiles().getFirst().isDefault(), "The first saved profile becomes primary");
             long external = library.saveProfile(null, "Внешний API", "https://example.com/v1",
                     List.of(" большая модель ", "", "backup/model:free", "большая модель"),
                     true, 16_000, 1_000, 300, null, true);
@@ -106,7 +106,7 @@ public final class ProcessingCheck {
                             && item.cloud() && item.answerTokens() == 1_000
                             && item.modelIds().equals(List.of("большая модель", "backup/model:free"))),
                     "The default profile keeps distinct model IDs in input order");
-            library.setDefaultProfile(seededProfiles.getFirst().id());
+            library.setDefaultProfile(localProfile);
             check(library.profiles().stream().filter(LectureLibrary.Profile::isDefault).count() == 1,
                     "Only one profile stays default");
             try {

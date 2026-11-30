@@ -166,8 +166,20 @@ public final class LibraryTabsCheck {
     private static void profileDialogChecks(TabPane sections, LectureLibrary library) throws Exception {
         var settings = (Parent) sections.getTabs().get(3).getContent();
         fx(() -> sections.getSelectionModel().select(3));
+        require(library.profiles().isEmpty(), "the new library has no preconfigured model");
+        fx(() -> interactWithDialog(button(settings, "Создать профиль"), ButtonType.OK, pane -> {
+            var kind = (ComboBox<?>) pane.lookup("#profile-kind");
+            var url = (TextField) pane.lookup("#profile-base-url");
+            var models = (TextArea) pane.lookup("#profile-model-ids");
+            require(kind.getSelectionModel().getSelectedIndex() == 1 && url.getText().isEmpty()
+                    && models.getText().isEmpty(), "the new form offers an external profile with empty connection fields");
+            ((TextField) pane.lookup("#profile-name")).setText("Тестовый локальный профиль");
+            kind.getSelectionModel().select(0);
+            url.setText("http://127.0.0.1:47831/v1");
+            models.setText("iq3_s");
+        }));
         awaitTrue(() -> ((ComboBox<?>) settings.lookup("#profile-test-model")).getItems().equals(List.of("iq3_s")),
-                "the settings initially show the default model");
+                "the settings show the explicitly configured model");
         fx(() -> interactWithDialog(button(settings, "Изменить"), ButtonType.OK, pane -> {
             var models = (TextArea) pane.lookup("#profile-model-ids");
             require(models.getText().equals("iq3_s"), "the edit form loads the saved model IDs");
@@ -257,6 +269,8 @@ public final class LibraryTabsCheck {
         require(library.noteSystemPrompt().equals(LocalProcessing.DEFAULT_SYSTEM_PROMPT)
                 && library.readingPrompt().equals(LocalProcessing.READING_PROMPT), "saved defaults use the new wording");
         library.saveNoteSettings("Собери конспект свободным текстом.", 25);
+        library.saveProfile(null, "Локальный API", "http://127.0.0.1:47831/v1", List.of("iq3_s"), false,
+                8192, 0, 900, null, false);
         library.saveProfile(null, "Внешний API", "https://example.com/v1", List.of("большая модель"), true,
                 16_000, 1_000, 300, null, false);
     }

@@ -57,7 +57,8 @@ if ($packaging) {
     if ($Msi) {
         $image = Split-Path -Parent $launcher
         & jpackage --type msi --name $appName --app-version $AppVersion --app-image $image --dest $distribution `
-            --win-per-user-install --win-menu --win-menu-group $appName `
+            --win-per-user-install --win-dir-chooser --win-menu --win-menu-group $appName `
+            --win-shortcut --win-shortcut-prompt `
             --win-upgrade-uuid '88eaf934-c0d5-4e2b-a84e-4dbdc777f41b'
         if ($LASTEXITCODE -ne 0) { throw "Windows MSI packaging failed ($LASTEXITCODE)." }
         Get-Item -LiteralPath (Join-Path $distribution "$appName-$AppVersion.msi")

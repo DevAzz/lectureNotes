@@ -128,10 +128,7 @@ final class LectureLibrary implements AutoCloseable {
                 if (version < 3) for (String sql : LibrarySchema.V3) statement.execute(sql);
                 if (version < 4) for (String sql : LibrarySchema.V4) statement.execute(sql);
                 if (version < 5) for (String sql : LibrarySchema.V5) statement.execute(sql);
-                if (version < 6) {
-                    for (String sql : LibrarySchema.V6) statement.execute(sql);
-                    seedDefaultProfile();
-                }
+                if (version < 6) for (String sql : LibrarySchema.V6) statement.execute(sql);
                 if (version < 7) statement.execute("ALTER TABLE transcript ADD COLUMN reading_text TEXT");
                 if (version < 8) for (String sql : LibrarySchema.V8) statement.execute(sql);
                 if (version == 0) importPrototype();
@@ -139,18 +136,6 @@ final class LectureLibrary implements AutoCloseable {
             }
             return null;
         });
-    }
-
-    /** Пользователь ещё не создавал профилей — предлагаем тот же локальный API, что и раньше. */
-    private void seedDefaultProfile() throws SQLException {
-        try (var rows = db.createStatement().executeQuery("SELECT COUNT(*) FROM model_profile")) {
-            if (rows.next() && rows.getInt(1) > 0) return;
-        }
-        update("""
-                INSERT INTO model_profile(name, name_key, base_url, model_id, timeout_seconds, is_default)
-                VALUES (?,?,?,?,?,1)
-                """, "Локальная модель", RussianSearch.normalize("Локальная модель"),
-                "http://127.0.0.1:47831/v1", "iq3_s", 900);
     }
 
     private void importPrototype() throws IOException, SQLException {

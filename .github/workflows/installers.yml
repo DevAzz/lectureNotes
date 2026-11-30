@@ -74,11 +74,22 @@ jobs:
         shell: powershell
         run: .\tools\build.ps1 -Msi -AppVersion $env:APP_VERSION
 
-      - name: Check installed MSI
+      - name: Check MSI wizard and installation
         if: runner.os == 'Windows'
         shell: powershell
         run: |
           $package = Get-Item -Path 'target/dist/*/*.msi'
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $database = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($package.FullName, 0))
+          foreach ($dialog in 'InstallDirDlg', 'ShortcutPromptDlg') {
+            $query = 'SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''{0}''' -f $dialog
+            $view = $database.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $database, @($query))
+            $null = $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, @())
+            if (!$view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, @())) {
+              throw "The MSI wizard is missing $dialog."
+            }
+            $null = $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, @())
+          }
           $directory = Join-Path $env:RUNNER_TEMP 'RecordNotes'
           $log = Join-Path $env:RUNNER_TEMP 'RecordNotes-msi.log'
           $arguments = "/i `"$($package.FullName)`" /qn /norestart /l*v `"$log`" INSTALLDIR=`"$directory`""
