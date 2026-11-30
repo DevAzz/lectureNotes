@@ -20,18 +20,18 @@ import javafx.stage.Stage;
 
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
+import java.util.function.BiConsumer;
 
 final class DesktopWindow {
-    private static final Pattern LEVEL = Pattern.compile("\\{\"event\":\"level\",\"peak\":(\\d+),\"frames\":(\\d+)\\}");
+    private static final boolean WINDOWS = DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS;
 
-    private record Draft(String subject, String title, String topic, String focus, URI invitation) { }
+    private record Draft(String subject, String title, String topic, String focus, URI invitation,
+                         boolean keepUnavailableInvitation) { }
 
     private final Stage stage = new Stage();
     private final Path data;
@@ -47,7 +47,7 @@ final class DesktopWindow {
     private final Button systemRecord = new Button("Записать звук компьютера");
     private final Button save = new Button("Сохранить карточку");
     private final Button reset = new Button("Новая карточка");
-    private final Button start = new Button("Начать запись");
+    private final Button start = new Button(WINDOWS ? "Начать запись" : "Начать запись звука компьютера");
     private final Button stop = new Button("Остановить запись");
     private final Button leave = new Button("Закрыть окно браузера");
     private final Label status = new Label("Готово к записи");
@@ -67,6 +67,7 @@ final class DesktopWindow {
     private Process capture;
     private Thread liveWorker;
     private boolean signalReported;
+    private boolean invitationUnavailable;
     private String draftId;
     private String activeId;
     private boolean busy;
@@ -251,13 +252,25 @@ final class DesktopWindow {
         topic.setText(item.topic());
         focus.setText(item.focus());
         invitation.clear();
+        invitationUnavailable = false;
         status.setText("Открываем карточку");
         sections.getSelectionModel().select(meetingTab);
         busy = true;
         buttons();
         workers.execute(() -> {
             try {
-                String link = InvitationSecret.unprotect(library.encryptedInvitation(item.id()));
+                byte[] encrypted = library.encryptedInvitation(item.id());
+                String link;
+                try {
+                    link = InvitationSecret.unprotect(encrypted);
+                } catch (IOException error) {
+                    Platform.runLater(() -> {
+                        invitationUnavailable = true;
+                        finishFormAction("Карточка открыта · введите ссылку заново", null);
+                        if (!closing) invitation.requestFocus();
+                    });
+                    return;
+                }
                 Platform.runLater(() -> {
                     invitation.setText(link);
                     finishFormAction("Карточка открыта", null);
@@ -279,6 +292,7 @@ final class DesktopWindow {
         topic.clear();
         focus.clear();
         invitation.clear();
+        invitationUnavailable = false;
         status.setText("Готово к записи");
     }
 
@@ -297,7 +311,7 @@ final class DesktopWindow {
         }
         try {
             URI link = invitation.getText().isBlank() ? null : MeetingBrowser.invitation(invitation.getText());
-            return new Draft(subjectValue(), title.getText(), topic.getText(), focus.getText(), link);
+            return new Draft(subjectValue(), title.getText(), topic.getText(), focus.getText(), link, invitationUnavailable);
         } catch (IllegalArgumentException error) {
             notice("Введите ссылку на страницу (http:// или https://).");
             return null;
@@ -307,7 +321,11 @@ final class DesktopWindow {
     private String persistDraft(String id, Draft draft) throws Exception {
         byte[] link = InvitationSecret.protect(draft.invitation());
         if (id == null) return library.createLecture(draft.subject(), draft.title(), draft.topic(), draft.focus(), link);
-        library.editMeetingCard(id, draft.subject(), draft.title(), draft.topic(), draft.focus(), link);
+        if (link == null && draft.keepUnavailableInvitation()) {
+            library.editLecture(id, draft.subject(), draft.title(), draft.topic(), draft.focus());
+        } else {
+            library.editMeetingCard(id, draft.subject(), draft.title(), draft.topic(), draft.focus(), link);
+        }
         return id;
     }
 
@@ -322,6 +340,7 @@ final class DesktopWindow {
                 String id = persistDraft(current, draft);
                 Platform.runLater(() -> {
                     draftId = id;
+                    if (draft.invitation() != null) invitationUnavailable = false;
                     libraryPanel.refresh(true, id);
                     finishFormAction("Карточка сохранена", null);
                 });
@@ -349,13 +368,16 @@ final class DesktopWindow {
         buttons();
         workers.execute(() -> {
             String saved = current;
+            boolean persisted = false;
             try {
-                Capture.helper();
+                if (WINDOWS) Capture.helper();
                 String id = persistDraft(current, draft);
                 saved = id;
+                persisted = true;
                 MeetingBrowser launched = systemAudio ? null : MeetingBrowser.open(data, link);
                 Platform.runLater(() -> {
                     draftId = id;
+                    if (draft.invitation() != null) invitationUnavailable = false;
                     activeId = id;
                     browser = launched;
                     busy = false;
@@ -363,7 +385,8 @@ final class DesktopWindow {
                     if (closing) leaveMeeting();
                     else if (systemAudio) startCapture();
                     else {
-                        status.setText("Когда будете готовы, нажмите «Начать запись»");
+                        status.setText(WINDOWS ? "Когда будете готовы, нажмите «Начать запись»"
+                                : "В запись попадёт звук компьютера, включая другие приложения");
                         launched.process().onExit().thenRun(() -> Platform.runLater(() -> {
                             if (browser == launched && !busy && !finishing) endIfMeetingClosed();
                         }));
@@ -372,8 +395,10 @@ final class DesktopWindow {
                 });
             } catch (Exception error) {
                 String id = saved;
+                boolean linkReplaced = persisted && draft.invitation() != null;
                 Platform.runLater(() -> {
                     draftId = id;
+                    if (linkReplaced) invitationUnavailable = false;
                     if (id != null) libraryPanel.refresh(true, id);
                     finishFormAction(systemAudio ? "Не удалось начать запись" : "Не удалось открыть страницу",
                             error instanceof IOException ? error.getMessage() : null);
@@ -423,7 +448,7 @@ final class DesktopWindow {
                     libraryPanel.refresh(false, null);
                     if (!endIfMeetingClosed()) startLiveTranscription(process, recordingDirectory);
                 });
-                Thread.startVirtualThread(() -> monitorCapture(id, process));
+                Thread.startVirtualThread(() -> monitorCapture(id, process, recordingDirectory));
             } catch (Exception failure) {
                 if (output != null) try { library.finishRecording(id, "EMPTY"); } catch (Exception ignored) { }
                 Platform.runLater(() -> {
@@ -483,39 +508,39 @@ final class DesktopWindow {
         liveStatus.setText("Полная расшифровка доступна через «Распознать» в библиотеке");
     }
 
-    private void monitorCapture(String id, Process process) {
+    private void monitorCapture(String id, Process process, Path directory) {
         int exit = 1;
-        long lastSignalAt = System.nanoTime();
-        try (var events = process.inputReader(StandardCharsets.UTF_8)) {
-            String line;
-            while ((line = events.readLine()) != null) {
-                if (line.startsWith("{\"event\":\"started\"")) {
-                    Platform.runLater(() -> { if (capture == process && !busy) status.setText("Идёт запись"); });
-                }
-                var match = LEVEL.matcher(line);
-                if (match.matches()) {
-                    int peak = Integer.parseInt(match.group(1));
-                    long frame = Long.parseLong(match.group(2));
-                    long millis = frame * 1000 / Recording.SAMPLE_RATE;
-                    boolean signal = peak > Recording.SILENCE_PEAK;
-                    long now = System.nanoTime();
-                    if (signal) lastSignalAt = now;
-                    boolean waitingForSound = now - lastSignalAt >= TimeUnit.SECONDS.toNanos(3);
-                    Platform.runLater(() -> {
-                        if (capture != process || busy) return;
-                        level.setProgress(peak / 32768.0);
-                        if (signal) signalReported = true;
-                        String connection = waitingForSound ? " · нет входящего звука" : "";
-                        status.setText("Идёт запись · " + RecordingPlayer.timestamp(millis) + connection);
-                    });
-                }
+        var levels = new BiConsumer<Integer, Long>() {
+            private long lastSignalAt = System.nanoTime();
+
+            @Override public void accept(Integer peak, Long frames) {
+                lastSignalAt = reportLevel(process, peak, frames, lastSignalAt);
             }
-            exit = process.waitFor();
+        };
+        try {
+            exit = Capture.monitor(process, directory,
+                    () -> Platform.runLater(() -> { if (capture == process && !busy) status.setText("Идёт запись"); }),
+                    levels);
         } catch (IOException | InterruptedException error) {
             process.destroy();
         }
         int result = exit;
         Platform.runLater(() -> captureEnded(id, process, result));
+    }
+
+    private long reportLevel(Process process, int peak, long frames, long lastSignalAt) {
+        long millis = frames * 1000 / Recording.SAMPLE_RATE;
+        boolean signal = peak > Recording.SILENCE_PEAK;
+        long now = System.nanoTime();
+        boolean waitingForSound = !signal && now - lastSignalAt >= TimeUnit.SECONDS.toNanos(3);
+        Platform.runLater(() -> {
+            if (capture != process || busy) return;
+            level.setProgress(peak / 32768.0);
+            if (signal) signalReported = true;
+            String connection = waitingForSound ? " · нет входящего звука" : "";
+            status.setText("Идёт запись · " + RecordingPlayer.timestamp(millis) + connection);
+        });
+        return signal ? now : lastSignalAt;
     }
 
     private void recordStop() {
@@ -525,8 +550,7 @@ final class DesktopWindow {
         Process process = capture;
         String id = activeId;
         Instant requestedAt = Instant.now();
-        // Closing stdin also stops the helper if the JVM exits unexpectedly.
-        try { process.getOutputStream().close(); }
+        try { Capture.stop(process); }
         catch (IOException error) { process.destroy(); }
         if (stopped) workers.execute(() -> {
             try { library.markStopping(id, requestedAt); }
@@ -584,6 +608,7 @@ final class DesktopWindow {
                                 "Запись сохранена · входящего звука не было" : "Запись сохранена в библиотеке");
                 if (finishing || browser == null) leaveMeeting();
                 else endIfMeetingClosed();
+                if (!WINDOWS && exit != 0 && "EMPTY".equals(state) && !closing) notice(PortableAudio.sourceHint());
                 libraryPanel.refresh(false, null);
                 buttons();
             });

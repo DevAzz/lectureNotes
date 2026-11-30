@@ -88,7 +88,8 @@ enum StandardModel {
         Path model = work.resolve("model.onnx");
         Path license = work.resolve("LICENSE");
         try {
-            var process = new ProcessBuilder("tar.exe", "-xf", archive.toString(), "-C", work.toString(),
+            var process = new ProcessBuilder(DesktopPlatform.CURRENT.executableName("tar"),
+                    "-xf", archive.toString(), "-C", work.toString(),
                     "--strip-components", "1", folder + "/model.onnx", folder + "/LICENSE").start();
             try {
                 if (process.waitFor() != 0) throw new IOException("Не удалось распаковать модель pyannote.");

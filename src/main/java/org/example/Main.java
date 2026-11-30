@@ -10,13 +10,16 @@ public class Main {
 
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("--check")) {
-            System.out.println("JDK " + Runtime.version().feature() + ", audio helper: " + Capture.helper());
+            boolean windows = DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS;
+            System.out.println("JDK " + Runtime.version().feature() + ", " + System.getProperty("os.name"));
+            System.out.println("Audio: " + (windows ? Capture.helper() : Capture.description()));
             var whisper = LocalProcessing.bundledWhisper(false);
-            if (!java.nio.file.Files.isRegularFile(whisper.executable())
-                    || !java.nio.file.Files.isRegularFile(LocalProcessing.bundledWhisper(true).executable())) {
+            if (windows && (!java.nio.file.Files.isRegularFile(whisper.executable())
+                    || !java.nio.file.Files.isRegularFile(LocalProcessing.bundledWhisper(true).executable()))) {
                 throw new java.io.IOException("Bundled Whisper CPU/CUDA CLI is missing.");
             }
-            System.out.println("Whisper CPU/CUDA CLI available.");
+            System.out.println("Whisper: " + (java.nio.file.Files.isRegularFile(whisper.executable())
+                    ? whisper.executable() : "optional CLI not found"));
             LectureLibrary.checkDriver();
             var javafx = Platform.class.getModule().getDescriptor();
             System.out.println("SQLite FTS5 and RussianAnalyzer started. JavaFX: "

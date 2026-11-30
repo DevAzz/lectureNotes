@@ -28,6 +28,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 final class LocalProcessing {
+    static final String WHISPER_CLI = DesktopPlatform.CURRENT.executableName("whisper-cli");
     private static final Pattern CUE = Pattern.compile(
             "(\\d{2}:\\d{2}:\\d{2},\\d{3}) --> (\\d{2}:\\d{2}:\\d{2},\\d{3})");
     private static final Pattern SOUND_MARKER = Pattern.compile(
@@ -94,10 +95,15 @@ final class LocalProcessing {
         try {
             Path location = Path.of(LocalProcessing.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             Path directory = (Files.isDirectory(location) ? location : location.getParent()).resolve("whisper");
-            Path runtime = cpu ? directory : directory.resolve("cuda");
+            boolean windows = DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS;
+            Path executable = (windows && !cpu ? directory.resolve("cuda") : directory).resolve(WHISPER_CLI);
+            if (!windows && !DesktopPlatform.isExecutable(executable)) {
+                Path installed = DesktopPlatform.CURRENT.findExecutable(WHISPER_CLI);
+                if (installed != null) executable = installed;
+            }
             Path full = StandardModel.FULL.preferred(directory);
             Path model = Files.isRegularFile(full) ? full : StandardModel.TURBO.preferred(directory);
-            return new Whisper(runtime.resolve("whisper-cli.exe"), model, cpu);
+            return new Whisper(executable, model, cpu);
         } catch (URISyntaxException error) {
             throw new IllegalStateException("Не удалось определить путь к Whisper.", error);
         }
@@ -109,7 +115,7 @@ final class LocalProcessing {
         boolean bundled = supportsNativeWav(engine);
         Whisper active = fallback != null && engine.cpu() ? fallback : engine;
         if (!active.available()) {
-            throw new IOException("Укажите существующие файлы whisper-cli.exe и модели.");
+            throw new IOException("Укажите существующие файлы " + WHISPER_CLI + " и модели.");
         }
         var segments = new ArrayList<Segment>();
         boolean hasSignal = false;
@@ -152,11 +158,15 @@ final class LocalProcessing {
     }
 
     static boolean supportsNativeWav(Whisper engine) {
-        return engine.executable().equals(bundledWhisper(true).executable())
-                || engine.executable().equals(bundledWhisper(false).executable());
+        return DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS
+                && (engine.executable().equals(bundledWhisper(true).executable())
+                    || engine.executable().equals(bundledWhisper(false).executable()));
     }
 
     static Whisper cpuFallback(Whisper engine) {
+        if (DesktopPlatform.CURRENT != DesktopPlatform.WINDOWS) {
+            return engine.cpu() ? null : new Whisper(engine.executable(), engine.model(), true, engine.language());
+        }
         if (!engine.executable().equals(bundledWhisper(false).executable())) return null;
         return new Whisper(bundledWhisper(true).executable(), engine.model(), true, engine.language());
     }

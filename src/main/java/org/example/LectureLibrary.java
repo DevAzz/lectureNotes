@@ -678,7 +678,7 @@ final class LectureLibrary implements AutoCloseable {
         }
     }
 
-    /** Сохраняет профиль. Секрет передаётся уже защищённым DPAPI, пустое значение очищает его. */
+    /** Сохраняет профиль. Секрет передаётся уже зашифрованным, пустое значение очищает его. */
     synchronized long saveProfile(Long id, String name, String baseUrl, List<String> modelIds, boolean cloud,
                                   int contextTokens, int answerTokens, int timeoutSeconds,
                                   byte[] secret, boolean makeDefault) throws SQLException, IOException {
@@ -799,7 +799,9 @@ final class LectureLibrary implements AutoCloseable {
 
     synchronized void saveWhisperSettings(Path executable, Path model, boolean cpu, String language)
             throws SQLException, IOException {
-        if (executable == null || model == null) throw new IOException("Укажите файлы whisper-cli.exe и модели.");
+        if (executable == null || model == null) {
+            throw new IOException("Укажите файлы " + LocalProcessing.WHISPER_CLI + " и модели.");
+        }
         if (language == null || language.isBlank()) throw new IOException("Укажите язык распознавания или auto.");
         if (!Files.isRegularFile(executable) || !Files.isRegularFile(model)) {
             throw new IOException("Файлы движка или модели не найдены.");

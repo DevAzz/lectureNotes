@@ -120,8 +120,11 @@ final class MeetingBrowser implements AutoCloseable {
                 ProcessHandle process = ProcessHandle.of(roots.getFirst()).orElse(null);
                 if (process != null && process.isAlive()) {
                     ProcessHandle.Info info = process.info();
-                    if (info.command().filter(path -> executable.toString().equalsIgnoreCase(path)).isPresent()
-                            && info.startInstant().filter(created -> !created.isBefore(launching)).isPresent()) {
+                    // Linux reports process start relative to a boot time rounded to seconds.
+                    Instant earliest = DesktopPlatform.CURRENT == DesktopPlatform.LINUX
+                            ? launching.minusSeconds(2) : launching;
+                    if (info.command().filter(path -> isChromeProcess(executable, path)).isPresent()
+                            && info.startInstant().filter(created -> !created.isBefore(earliest)).isPresent()) {
                         return process;
                     }
                 }
@@ -132,12 +135,47 @@ final class MeetingBrowser implements AutoCloseable {
         }
     }
 
+    private static boolean isChromeProcess(Path executable, String command) {
+        if (DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS) {
+            return executable.toString().equalsIgnoreCase(command);
+        }
+        try {
+            Path running = Path.of(command).toRealPath();
+            if (running.equals(executable)) return true;
+            // Google's Linux launcher script replaces itself with the Chrome binary next to it.
+            return DesktopPlatform.CURRENT == DesktopPlatform.LINUX
+                    && executable.getFileName().toString().equals("google-chrome")
+                    && running.equals(executable.resolveSibling("chrome"));
+        } catch (IOException | IllegalArgumentException error) {
+            return false;
+        }
+    }
+
     private static Path chrome() throws IOException {
-        for (String name : new String[] {"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"}) {
-            String root = System.getenv(name);
-            if (root == null) continue;
-            Path candidate = Path.of(root, "Google", "Chrome", "Application", "chrome.exe");
-            if (Files.isRegularFile(candidate)) return candidate.toRealPath();
+        var candidates = new ArrayList<Path>();
+        switch (DesktopPlatform.CURRENT) {
+            case WINDOWS -> {
+                for (String name : List.of("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")) {
+                    String root = System.getenv(name);
+                    if (root != null) candidates.add(Path.of(root, "Google", "Chrome", "Application", "chrome.exe"));
+                }
+            }
+            case MAC -> {
+                String application = "Google Chrome.app/Contents/MacOS/Google Chrome";
+                candidates.add(Path.of("/Applications", application));
+                candidates.add(Path.of(System.getProperty("user.home"), "Applications", application));
+            }
+            case LINUX -> {
+                for (String name : List.of("google-chrome-stable", "google-chrome")) {
+                    Path executable = DesktopPlatform.CURRENT.findExecutable(name);
+                    if (executable != null) candidates.add(executable);
+                }
+                candidates.add(Path.of("/opt/google/chrome/google-chrome"));
+            }
+            case OTHER -> { }
+        }
+        for (Path candidate : candidates) {
+            if (DesktopPlatform.isExecutable(candidate)) return candidate.toRealPath();
         }
         throw new IOException("Google Chrome не найден.");
     }

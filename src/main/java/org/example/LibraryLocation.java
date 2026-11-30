@@ -7,8 +7,7 @@ import java.nio.file.Path;
 
 record LibraryLocation(Path defaultDirectory) {
     static LibraryLocation forCurrentUser() {
-        String parent = System.getenv().getOrDefault("LOCALAPPDATA", System.getProperty("user.home"));
-        return new LibraryLocation(Path.of(parent, "LectureNotes").toAbsolutePath().normalize());
+        return new LibraryLocation(absolute(DesktopPlatform.CURRENT.dataDirectory()));
     }
 
     Path dataDirectory(String override) throws IOException {

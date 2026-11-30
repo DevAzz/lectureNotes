@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 final class SpeakerDiarization {
-    private static final String EXECUTABLE = "sherpa-onnx-offline-speaker-diarization.exe";
+    private static final String EXECUTABLE = DesktopPlatform.CURRENT.executableName("sherpa-onnx-offline-speaker-diarization");
     private static final int SAMPLE_RATE = (int) LocalProcessing.WHISPER_PCM.getSampleRate();
     private static final int FRAME_BYTES = LocalProcessing.WHISPER_PCM.getFrameSize();
     private static final long MAX_PCM_BYTES = Integer.MAX_VALUE - Recording.HEADER_BYTES;
@@ -46,12 +46,16 @@ final class SpeakerDiarization {
 
     static List<LocalProcessing.Segment> label(Recording recording, List<LocalProcessing.Segment> segments, Models models)
             throws IOException, InterruptedException {
-        Path engine = bundledDirectory();
-        Path executable = engine.resolve(EXECUTABLE);
+        Path executable = bundledDirectory().resolve(EXECUTABLE);
+        if (DesktopPlatform.CURRENT != DesktopPlatform.WINDOWS && !DesktopPlatform.isExecutable(executable)) {
+            String configured = System.getenv("LECTURENOTES_DIARIZATION");
+            executable = configured == null || configured.isBlank() ? DesktopPlatform.CURRENT.findExecutable(EXECUTABLE)
+                    : Path.of(configured).toAbsolutePath().normalize();
+        }
         Path segmentation = models.segmentation();
         Path embedding = models.embedding();
-        if (!Files.isRegularFile(executable)) {
-            throw new IOException("В этой сборке нет движка разметки спикеров.");
+        if (executable == null || !DesktopPlatform.isExecutable(executable)) {
+            throw new IOException("Не найден движок разметки спикеров " + EXECUTABLE + ".");
         }
         for (Path model : List.of(segmentation, embedding)) {
             if (!Files.isRegularFile(model)) throw new IOException("Не найден файл модели диаризации: " + model);

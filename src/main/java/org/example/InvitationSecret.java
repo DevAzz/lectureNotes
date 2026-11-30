@@ -16,30 +16,42 @@ final class InvitationSecret {
         if (link == null) return null;
         byte[] data = link.toString().getBytes(StandardCharsets.UTF_8);
         if (data.length > MAX_PLAINTEXT) throw new IOException("Ссылка на встречу слишком длинная.");
-        return transform("protect-invitation", data);
+        return protect(data);
     }
 
     static String unprotect(byte[] data) throws IOException, InterruptedException {
         if (data == null) return "";
         if (data.length > MAX_BLOB) throw new IOException("Не удалось открыть сохранённую ссылку.");
-        return new String(transform("unprotect-invitation", data), StandardCharsets.UTF_8);
+        return new String(unprotectBytes(data), StandardCharsets.UTF_8);
     }
 
-    /** Секрет модели хранится так же, как приглашение, — только в виде DPAPI-блоба. */
     static byte[] protectText(String secret) throws IOException, InterruptedException {
         if (secret == null || secret.isBlank()) return null;
         byte[] data = secret.strip().getBytes(StandardCharsets.UTF_8);
         if (data.length > MAX_PLAINTEXT) throw new IOException("Слишком длинное секретное значение.");
-        return transform("protect-invitation", data);
+        return protect(data);
     }
 
     static String unprotectText(byte[] data) throws IOException, InterruptedException {
         if (data == null) return "";
         if (data.length > MAX_BLOB) throw new IOException("Не удалось открыть сохранённый секрет.");
-        return new String(transform("unprotect-invitation", data), StandardCharsets.UTF_8);
+        return new String(unprotectBytes(data), StandardCharsets.UTF_8);
     }
 
-    private static byte[] transform(String operation, byte[] input) throws IOException, InterruptedException {
+    private static byte[] protect(byte[] data) throws IOException, InterruptedException {
+        return DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS
+                ? dpapi("protect-invitation", data) : LocalSecrets.protect(data);
+    }
+
+    private static byte[] unprotectBytes(byte[] data) throws IOException, InterruptedException {
+        boolean windows = DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS;
+        if (windows == LocalSecrets.isLocalBlob(data)) {
+            throw new IOException("Секрет сохранён на другой платформе. Введите его заново.");
+        }
+        return windows ? dpapi("unprotect-invitation", data) : LocalSecrets.unprotect(data);
+    }
+
+    private static byte[] dpapi(String operation, byte[] input) throws IOException, InterruptedException {
         Process process = new ProcessBuilder(Capture.helper().toString(), operation)
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         var reply = new CompletableFuture<byte[]>();

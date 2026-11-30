@@ -13,6 +13,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <javafx.version>21.0.13</javafx.version>
         <playwright.version>1.65.1</playwright.version>
+        <lecturenotes.runtime.dependencies>${project.build.directory}/lib</lecturenotes.runtime.dependencies>
     </properties>
 
     <dependencies>
@@ -86,7 +87,7 @@
                         <phase>package</phase>
                         <goals><goal>copy-dependencies</goal></goals>
                         <configuration>
-                            <outputDirectory>${project.build.directory}/lib</outputDirectory>
+                            <outputDirectory>${lecturenotes.runtime.dependencies}</outputDirectory>
                             <includeScope>runtime</includeScope>
                         </configuration>
                     </execution>

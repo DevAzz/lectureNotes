@@ -69,7 +69,7 @@ final class MarkdownEditor extends BorderPane {
     private final MarkdownView preview = new MarkdownView();
     private final SplitPane split = new SplitPane();
     private final Label status = new Label();
-    private final Label hint = new Label("Ctrl+B · Ctrl+I · Ctrl+E · Ctrl+K · Ctrl+S · Enter продолжает список");
+    private final Label hint = new Label(shortcuts("Ctrl+B · Ctrl+I · Ctrl+E · Ctrl+K · Ctrl+S · Enter продолжает список"));
     private final ComboBox<String> style = new ComboBox<>();
     private final Button timecode;
     private final Button undoTool;
@@ -251,7 +251,7 @@ final class MarkdownEditor extends BorderPane {
         button.getStyleClass().add("md-tool");
         button.setGraphic(icon);
         button.setAccessibleText(label);
-        button.setTooltip(new Tooltip(tooltip));
+        button.setTooltip(new Tooltip(shortcuts(tooltip)));
         button.setOnAction(event -> {
             action.run();
             editor.requestFocus();
@@ -265,11 +265,16 @@ final class MarkdownEditor extends BorderPane {
         button.getStyleClass().add("md-mode");
         button.setGraphic(icon);
         button.setAccessibleText(label);
-        button.setTooltip(new Tooltip(tooltip));
+        button.setTooltip(new Tooltip(shortcuts(tooltip)));
         button.setToggleGroup(modes);
         button.setSelected(mode == value);
         button.setOnAction(event -> applyMode(value));
         return button;
+    }
+
+    private static String shortcuts(String text) {
+        return DesktopPlatform.CURRENT == DesktopPlatform.MAC
+                ? text.replace("Ctrl+Y", "Cmd+Shift+Z").replace("Ctrl+", "Cmd+") : text;
     }
 
     private void undo() {

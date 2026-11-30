@@ -71,7 +71,7 @@ final class SettingsPanel extends VBox {
     private final TextField embeddingModel = new TextField();
     private final Label diarizationStatus = status();
     private final Button saveDiarization = new Button("Сохранить модели");
-    private final Button pickExecutable = new Button("Файл whisper-cli.exe…");
+    private final Button pickExecutable = new Button("Файл " + LocalProcessing.WHISPER_CLI + "…");
     private final Button pickModel = new Button("Файл модели…");
     private final Button saveWhisper = new Button("Сохранить движок");
     private final Button resetWhisper = new Button("Стандартные пути");
@@ -130,17 +130,23 @@ final class SettingsPanel extends VBox {
         testProfile.setOnAction(event -> testConnection());
 
         whisperExecutable.setId("whisper-executable");
-        whisperExecutable.setPromptText("…/whisper/whisper-cli.exe");
+        whisperExecutable.setPromptText("…/whisper/" + LocalProcessing.WHISPER_CLI);
         whisperModel.setId("whisper-model");
         whisperModel.setPromptText("…/whisper/ggml-large-v3-turbo-q5_0.bin");
-        whisperExecutable.setAccessibleText("Путь к whisper-cli.exe");
+        whisperExecutable.setAccessibleText("Путь к " + LocalProcessing.WHISPER_CLI);
         whisperModel.setAccessibleText("Путь к файлу модели Whisper");
         whisperCpu.setId("whisper-cpu");
         whisperLanguage.setId("whisper-language");
         whisperLanguage.getItems().setAll(WHISPER_LANGUAGES);
         whisperLanguage.setEditable(true);
         whisperLanguage.setTooltip(new Tooltip("Код языка распознавания или auto"));
-        pickExecutable.setOnAction(event -> chooseFile(whisperExecutable, "whisper-cli.exe", "*.exe"));
+        pickExecutable.setOnAction(event -> {
+            if (DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS) {
+                chooseFile(whisperExecutable, LocalProcessing.WHISPER_CLI, "*.exe");
+            } else {
+                chooseFile(whisperExecutable, LocalProcessing.WHISPER_CLI);
+            }
+        });
         pickModel.setOnAction(event -> chooseFile(whisperModel, "Файл модели Whisper", "*.bin", "*.gguf", "*.*"));
         saveWhisper.setOnAction(event -> saveWhisper());
         resetWhisper.setOnAction(event -> useBundledWhisper());
@@ -158,7 +164,7 @@ final class SettingsPanel extends VBox {
         chooseFolder.setOnAction(event -> chooseLibraryFolder.run());
 
         var whisperForm = DesktopDialogs.fields();
-        DesktopDialogs.field(whisperForm, 0, "whisper-cli.exe", whisperExecutable);
+        DesktopDialogs.field(whisperForm, 0, LocalProcessing.WHISPER_CLI, whisperExecutable);
         DesktopDialogs.field(whisperForm, 1, "Файл модели", whisperModel);
 
         whisperForm.add(pickExecutable, 2, 0);
@@ -384,8 +390,9 @@ final class SettingsPanel extends VBox {
                     aboutStatus.setText("JDK " + Runtime.version().feature() + " · JavaFX " + javafxVersion()
                             + " · библиотека SQLite, схема v" + LibrarySchema.VERSION
                             + "\nWhisper: " + whisper.executable().getFileName() + " · "
-                            + whisper.model().getFileName() + (whisper.cpu() ? " · CPU" : " · CUDA")
-                            + "\nПомощник записи: " + helperPath());
+                            + whisper.model().getFileName() + (whisper.cpu() ? " · CPU"
+                                    : DesktopPlatform.CURRENT == DesktopPlatform.WINDOWS ? " · CUDA" : " · авто")
+                            + "\nПомощник записи: " + Capture.description());
                     updateButtons();
                 });
             } catch (Exception error) {
@@ -399,14 +406,6 @@ final class SettingsPanel extends VBox {
     private static String javafxVersion() {
         var module = Platform.class.getModule().getDescriptor();
         return module == null ? "из classpath" : module.rawVersion().orElse("неизвестной версии");
-    }
-
-    private static String helperPath() {
-        try {
-            return Capture.helper().toString();
-        } catch (IOException error) {
-            return "не найден";
-        }
     }
 
     private static String profileCard(LectureLibrary.Profile item) {
@@ -523,7 +522,9 @@ final class SettingsPanel extends VBox {
     private void chooseFile(TextField target, String title, String... patterns) {
         var chooser = new FileChooser();
         chooser.setTitle(title);
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(title, List.of(patterns)));
+        if (patterns.length > 0) {
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(title, List.of(patterns)));
+        }
         var start = path(target.getText());
         if (start != null && Files.isDirectory(start.getParent())) chooser.setInitialDirectory(start.getParent().toFile());
         var selected = chooser.showOpenDialog(owner);
