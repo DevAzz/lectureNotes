@@ -1,0 +1,120 @@
+name: Build installers
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Installer version (MAJOR.MINOR.PATCH)
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: windows-x64
+            extension: msi
+          - runner: ubuntu-22.04
+            platform: linux-x64
+            extension: deb
+          - runner: macos-15-intel
+            platform: macos-x64
+            extension: dmg
+          - runner: macos-15
+            platform: macos-arm64
+            extension: dmg
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Set installer version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version=${INPUT_VERSION:-${GITHUB_REF_NAME#v}}
+          if [[ ! $version =~ ^[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Expected a numeric MAJOR.MINOR.PATCH version with MAJOR greater than zero.' >&2
+            exit 1
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Set up WiX
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          . .\tools\build-assets.ps1
+          $wix = Join-Path $env:RUNNER_TEMP 'wix314'
+          $archive = Get-BuildAsset $env:RUNNER_TEMP 'wix314-binaries.zip' `
+            'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' `
+            '6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31'
+          Expand-Archive -LiteralPath $archive -DestinationPath $wix
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $wix -Encoding utf8
+
+      - name: Build MSI
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:Path = "$env:WINDIR\System32;$env:Path"
+          .\tools\build.ps1 -Msi -AppVersion $env:APP_VERSION
+
+      - name: Check installed MSI
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $package = Get-Item -Path 'target/dist/*/*.msi'
+          $directory = Join-Path $env:RUNNER_TEMP 'RecordNotes'
+          $log = Join-Path $env:RUNNER_TEMP 'RecordNotes-msi.log'
+          $arguments = "/i `"$($package.FullName)`" /qn /norestart /l*v `"$log`" INSTALLDIR=`"$directory`""
+          $install = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
+          if ($install.ExitCode -ne 0) {
+            Get-Content -LiteralPath $log -Tail 100
+            throw "MSI installation failed ($($install.ExitCode))."
+          }
+          $check = Start-Process (Join-Path $directory 'RecordNotes.exe') -ArgumentList '--check' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Installed application check failed ($($check.ExitCode))." }
+
+      - name: Set up Debian packaging
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot libatomic1
+
+      - name: Build DEB or DMG
+        if: runner.os != 'Windows'
+        run: sh tools/build.sh --installer "$APP_VERSION"
+
+      - name: Check installed DEB
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y "$PWD"/target/dist/*/*.deb
+          test -f /usr/share/applications/recordnotes-RecordNotes.desktop
+          /opt/recordnotes/bin/RecordNotes --check
+
+      - name: Check application in DMG
+        if: runner.os == 'macOS'
+        run: |
+          mountpoint=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" target/dist/*/*.dmg
+          trap 'hdiutil detach "$mountpoint"' EXIT
+          "$mountpoint/RecordNotes.app/Contents/MacOS/RecordNotes" --check
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RecordNotes-${{ env.APP_VERSION }}-${{ matrix.platform }}
+          path: target/dist/*/*.${{ matrix.extension }}
+          if-no-files-found: error
+          compression-level: 0

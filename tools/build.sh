@@ -1,12 +1,21 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != '--app-image' ]; }; then
-    printf 'Usage: sh tools/build.sh [--app-image]\n' >&2
+usage() {
+    printf 'Usage: sh tools/build.sh [--app-image | --installer [VERSION]]\n' >&2
+    exit 2
+}
+
+mode=${1:-jar}
+app_version=${2-1.0.0}
+case "$#:$mode" in
+    0:jar|1:--app-image|1:--installer|2:--installer) ;;
+    *) usage ;;
+esac
+if ! printf '%s\n' "$app_version" | grep -Eq '^[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+    printf 'Expected a numeric MAJOR.MINOR.PATCH version with MAJOR greater than zero.\n' >&2
     exit 2
 fi
-app_image=no
-if [ "$#" -eq 1 ]; then app_image=yes; fi
 
 project=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project"
@@ -19,8 +28,8 @@ export JAVA_HOME="$jdk"
 os=$(uname -s)
 case "$os:$arch" in
     Linux:amd64|Linux:x86_64) classifier=linux ;;
-    Darwin:x86_64|Darwin:amd64) classifier=mac ;;
-    Darwin:aarch64|Darwin:arm64) classifier=mac-aarch64 ;;
+    Darwin:x86_64|Darwin:amd64) classifier=mac; mac_arch=x64 ;;
+    Darwin:aarch64|Darwin:arm64) classifier=mac-aarch64; mac_arch=arm64 ;;
     *) printf 'Unsupported desktop build: %s / %s\n' "$os" "$arch" >&2; exit 2 ;;
 esac
 
@@ -40,7 +49,7 @@ for module in base graphics controls media; do
 done
 "$java" --module-path "$fx_path" --add-modules "$fx" "$access" -jar "$jar" --check
 
-if [ "$app_image" = no ]; then
+if [ "$mode" = jar ]; then
     printf 'Application JAR: %s\n' "$jar"
     exit 0
 fi
@@ -48,9 +57,14 @@ fi
 mkdir -p "$project/target/dist"
 distribution=$(mktemp -d "$project/target/dist/recordnotes-$classifier-XXXXXX")
 set --
-if [ "$os" = Darwin ]; then set -- --mac-package-identifier org.example.lecturenotes; fi
+if [ "$os" = Darwin ]; then
+    set -- --mac-package-identifier org.example.lecturenotes
+    if [ "$mode" = --installer ] && [ -n "${RECORDNOTES_MAC_SIGN_IDENTITY:-}" ]; then
+        set -- "$@" --mac-sign --mac-signing-key-user-name "$RECORDNOTES_MAC_SIGN_IDENTITY"
+    fi
+fi
 "$jdk/bin/jpackage" --type app-image --name RecordNotes --dest "$distribution" \
-    --input "$input" --main-jar lecture-notes.jar --main-class org.example.Main \
+    --app-version "$app_version" --input "$input" --main-jar lecture-notes.jar --main-class org.example.Main \
     --module-path "$jdk/jmods:$fx_path" \
     --add-modules "java.desktop,java.net.http,java.sql,jdk.crypto.ec,jdk.zipfs,$fx" \
     --java-options "--add-modules=$fx" --java-options "$access" "$@"
@@ -60,4 +74,30 @@ case "$os" in
     Linux) launcher="$distribution/RecordNotes/bin/RecordNotes" ;;
 esac
 "$launcher" --check
-printf '%s\n' "$launcher"
+
+if [ "$mode" = --app-image ]; then
+    printf '%s\n' "$launcher"
+    exit 0
+fi
+
+case "$os" in
+    Linux)
+        # xdg-desktop-menu expects the shared menu directories even on a minimal system.
+        "$jdk/bin/jpackage" --type deb --name RecordNotes --app-version "$app_version" \
+            --app-image "$distribution/RecordNotes" --dest "$distribution" \
+            --linux-package-name recordnotes --linux-shortcut \
+            --linux-package-deps 'ffmpeg, pulseaudio-utils, libatomic1, libgtk-3-0, desktop-file-utils, gnome-menus'
+        printf '%s\n' "$distribution"/*.deb
+        ;;
+    Darwin)
+        set --
+        if [ -n "${RECORDNOTES_MAC_SIGN_IDENTITY:-}" ]; then
+            set -- --mac-sign --mac-signing-key-user-name "$RECORDNOTES_MAC_SIGN_IDENTITY"
+        fi
+        "$jdk/bin/jpackage" --type dmg --name RecordNotes --app-version "$app_version" \
+            --app-image "$distribution/RecordNotes.app" --dest "$distribution" "$@"
+        installer="$distribution/RecordNotes-$app_version-macos-$mac_arch.dmg"
+        mv "$distribution/RecordNotes-$app_version.dmg" "$installer"
+        printf '%s\n' "$installer"
+        ;;
+esac

@@ -6,6 +6,20 @@
 
 Собирайте пакет на целевой ОС с JDK подходящей архитектуры. Пакет `app-image` включает Java runtime и JavaFX 21.
 
+### Установщики
+
+Пакеты включают Java и JavaFX. Модели скачиваются после установки во вкладке «Настройки».
+
+| Платформа | Пакет | Команда сборки |
+|---|---|---|
+| Windows 11 x64 | MSI, установка для текущего пользователя | `.\tools\build.ps1 -Msi -AppVersion 1.0.0` |
+| Debian и Ubuntu x64 | DEB | `sh tools/build.sh --installer 1.0.0` |
+| macOS, Apple Silicon или Intel | DMG для архитектуры выбранного JDK | `sh tools/build.sh --installer 1.0.0` |
+
+Скрипт выводит путь к установщику в `target/dist`. Для сборки MSI нужен WiX Toolset в `PATH`, для сборки DEB — `fakeroot`. На Linux пакет можно установить командой `sudo apt install ./recordnotes_1.0.0_amd64.deb`. На macOS откройте DMG и перетащите `RecordNotes.app` в папку «Программы». Для подписи при сборке на Mac задайте `RECORDNOTES_MAC_SIGN_IDENTITY` с именем владельца сертификата Developer ID Application и затем отправьте DMG на нотарификацию Apple.
+
+Версия установщика задаётся в формате `MAJOR.MINOR.PATCH` с `MAJOR` от 1 и по умолчанию равна `1.0.0`. Увеличивайте её при выпуске обновления. [Сборка в GitHub Actions](.github/workflows/installers.yml) запускается вручную или по тегу `v1.0.0` и сохраняет пакеты в артефактах запуска. DMG из этой сборки выпускаются без подписи Developer ID.
+
 ### Windows
 
 ```powershell
@@ -28,7 +42,7 @@ sh tools/build.sh --app-image
 
 Скрипт печатает путь к запуску в `target/dist`. На Linux откройте `RecordNotes/bin/RecordNotes`, на macOS — `RecordNotes.app`. Команда `sh tools/build.sh` подготавливает JAR в `target/desktop-*` и проверяет запуск без графического интерфейса. Для разработки используйте `mvn package`.
 
-На Linux для интерфейса нужен графический сеанс с GTK 3, а драйверу Playwright нужна `libatomic.so.1` (`libatomic1` в Debian и Ubuntu). Для записи установите FFmpeg с поддержкой PulseAudio и `pactl` (`pulseaudio-utils` в Debian и Ubuntu). В аудиосеансе должен работать PulseAudio или PipeWire с `pipewire-pulse`.
+На Linux для интерфейса нужен графический сеанс с GTK 3, а драйверу Playwright нужна `libatomic.so.1` (`libatomic1` в Debian и Ubuntu). Для записи нужны FFmpeg с поддержкой PulseAudio и `pactl` (`pulseaudio-utils` в Debian и Ubuntu). При установке DEB эти зависимости подтягивает `apt`. В аудиосеансе должен работать PulseAudio или PipeWire с `pipewire-pulse`.
 
 На macOS для записи установите FFmpeg с поддержкой AVFoundation и BlackHole 2ch. В «Настройке Audio MIDI» создайте устройство с несколькими выходами из BlackHole 2ch и динамиков или наушников. Выберите его в качестве системного выхода. Если macOS запросит доступ к аудиовходу, разрешите его в разделе «Конфиденциальность и безопасность → Микрофон». [Настройка BlackHole](https://github.com/ExistentialAudio/BlackHole/wiki/Multi-Output-Device)
 
