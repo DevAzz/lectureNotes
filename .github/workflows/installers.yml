@@ -9,6 +9,9 @@ on:
         description: Installer version (MAJOR.MINOR.PATCH)
         required: true
         default: '1.0.0'
+      source_ref:
+        description: Source branch, tag, or commit (defaults to the selected branch)
+        required: false
 
 permissions:
   contents: read
@@ -34,6 +37,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -107,7 +112,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y "$PWD"/target/dist/*/*.deb
-          test -f /usr/share/applications/recordnotes-RecordNotes.desktop
+          shortcut=recordnotes-RecordNotes.desktop
+          if [[ ! -f /usr/share/applications/$shortcut && ! -f /usr/local/share/applications/$shortcut ]]; then
+            echo 'RecordNotes desktop shortcut is missing.' >&2
+            exit 1
+          fi
           /opt/recordnotes/bin/RecordNotes --check
 
       - name: Check application in DMG
